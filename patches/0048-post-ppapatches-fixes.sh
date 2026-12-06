@@ -146,7 +146,7 @@ fi
 #         $(PWD) в dkms-контексте разрешается в build-каталог (строка 853
 #         make.log подтверждает -I/var/lib/dkms/... в EXTRA_CFLAGS uvm).
 
-sed -i 's/\bEXTRA_CFLAGS\b/ccflags-y/g' Makefile
+sed -i 's/\bEXTRA_CFLAGS\b/ccflags-y/g' Makefile nvidia-modules-common.mk
 
 if ! grep -q 'ccflags-y.*-I$(M)' Makefile; then
     printf '\nccflags-y += -I$(M)\n' >> Makefile
@@ -254,4 +254,50 @@ if ! grep -q "define NV_RM_PAGE_SIZE" nv-linux.h nvtypes.h 2>/dev/null; then
     fi
 else
     echo "OK: 13.4 NV_RM_PAGE_SIZE уже определён"
+fi
+
+# 14) vm_flags: форсим const-ветку в core-заголовке — аналог 10b для uvm
+sed -i 's/^#if defined(NV_VM_AREA_STRUCT_HAS_CONST_VM_FLAGS)$/#if 1/' nv-linux.h
+test "$(grep -Fc '#if 1' nv-linux.h)" -ge 1
+
+# 15) del_timer_sync удалён из 7.0; замена — timer_delete_sync (timer.h:166)
+sed -i 's/\bdel_timer_sync\b/timer_delete_sync/g' nv.c
+grep -q 'timer_delete_sync' nv.c
+
+# 16) screen_info: extern переехал в linux/screen_info.h, транзитивный include порвался
+sed -i '/^#include <linux\/i2c\.h>$/a #include <linux/screen_info.h>' nv-linux.h
+grep -q '#include <linux/screen_info.h>' nv-linux.h
+
+# 16b) extern screen_info в 7.0 из заголовков пропал полностью; объявляем сами,
+#      как это делали внешние модули до 2.6.22
+sed -i '/^#include <linux\/screen_info\.h>$/a extern struct screen_info screen_info;' nv-linux.h
+test "$(grep -c 'extern struct screen_info screen_info;' nv-linux.h)" -ge 1
+
+# 17) in_irq удалён из 7.0; семантический аналог — in_hardirq
+for f in $(grep -rl -e '\bin_irq\b' --include='*.c' --include='*.h' . || true); do
+  sed -i 's/\bin_irq\b/in_hardirq/g' "$f"
+done
+test "$(grep -c 'in_hardirq' os-interface.c)" -ge 1
+
+# 18) screen_info не экспортируется ядром 7.0 (modpost: undefined) —
+#     fbdev-warning нейтрализуем препроцессорно, extern из 16b убираем
+sed -i '/^extern struct screen_info screen_info;$/d' nv-linux.h
+sed -i '/orig_video_isVGA/s/screen_info\.orig_video_isVGA != 0x01/0/' nv.c
+test "$(grep -c 'extern struct screen_info screen_info;' nv-linux.h)" -eq 0
+test "$(grep -c 'orig_video_isVGA' nv.c)" -eq 0
+
+# 19) os_get_efi_screen_info тоже тянет screen_info, а символ ядро 7.0 не
+#     экспортирует; гасим тело функции: всегда RM_ERR_NOT_SUPPORTED
+sed -i '/os_get_efi_screen_info/,/#endif/ s/#if !defined(NV_VMWARE)/#if 0/' os-interface.c
+test "$(sed -n '/os_get_efi_screen_info/,/#endif/p' os-interface.c | grep -c '#if 0')" -eq 1
+
+# 20) staging-полигон: тестовые правки применяются только при наличии
+#     patches/staging.sh; боевая конфигурация без него не меняется
+STAGING_SH="$(dirname "$0")/staging.sh"
+if [ -f "$STAGING_SH" ]; then
+    echo "== STAGING: применяю тестовые правки =="
+    # shellcheck disable=SC1090
+    . "$STAGING_SH" || echo "== STAGING FAILED: см. лог сборки =="
+else
+    echo "== STAGING: пусто, боевая конфигурация =="
 fi
