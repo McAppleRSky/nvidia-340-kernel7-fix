@@ -21,6 +21,8 @@ PPA `ppa:kelebek333/nvidia-legacy` (ветки jammy и resolute):
 
 ## Хронология ошибок сборки (счётчик gcc error по слоям)
 
+Счётчик ошибок первой сессии (исторический; в новой среде счёт может отличаться):
+
 26 → 5 → 5 → 2 → 1 → 1 → 0 → 1 → 16 → 0
 
 | Симптом в make.log | Правка |
@@ -35,13 +37,14 @@ PPA `ppa:kelebek333/nvidia-legacy` (ветки jammy и resolute):
 | modpost: missing .cmd | заглушка ./.nv-kernel.o.cmd |
 | GPL-only symbol __vma_start_write | запись vma->vm_flags напрямую (под mmap_lock) |
 | uvm: запись в const vm_flags (16 ошибок) | uvm conftest: `#if 1` в nvidia_uvm_linux.h |
+| `fatal error: stdarg.h: No such file or directory` в nv_stdarg.h:36 | Проверь `uname -r` против headers в /usr/src: dkms строит против ВСЕХ ядер с headers, включая недоустановленные. Сборку запускать с явным `-k $(uname -r)`. |
 
 ## Пересборка
 
     sudo dkms remove -m nvidia-340 -v 340.108 --all
     sudo dkms add -m nvidia-340 -v 340.108
-    sudo dkms build -m nvidia-340 -v 340.108
-    sudo dkms install -m nvidia-340 -v 340.108
+    sudo dkms build -m nvidia-340 -v 340.108 -k $(uname -r)
+    sudo dkms install -m nvidia-340 -v 340.108 -k $(uname -r)
 
 Диагностика ошибок: `/var/lib/dkms/nvidia-340/340.108/build/make.log`
 (искать и `error:`, и `ERROR:`).
@@ -62,3 +65,7 @@ PPA `ppa:kelebek333/nvidia-legacy` (ветки jammy и resolute):
   `dkms`, `libcuda1-340`, `nvidia-settings`.
 - Перед сборкой: `sudo rm -f /var/crash/nvidia-340.0.crash`
   (иначе apport блокирует пакет).
+- dkms строит модуль для ВСЕХ ядер с headers в /usr/src, а не только для
+  рабочего. Соседнее ядро с недоустановленными headers даёт ложные ошибки
+  (например, stdarg.h), которые не относятся к рабочей сборке. Всегда
+  указывай явное ядро: `dkms ... -k $(uname -r)`.
