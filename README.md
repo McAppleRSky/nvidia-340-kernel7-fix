@@ -37,10 +37,11 @@ PPA `ppa:kelebek333/nvidia-legacy` (ветки jammy и resolute):
 | modpost: missing .cmd | заглушка ./.nv-kernel.o.cmd |
 | GPL-only symbol __vma_start_write | запись vma->vm_flags напрямую (под mmap_lock) |
 | uvm: запись в const vm_flags (16 ошибок) | uvm conftest: `#if 1` в nvidia_uvm_linux.h |
-| `fatal error: stdarg.h: No such file or directory` в nv_stdarg.h:36 | Проверь `uname -r` против headers в /usr/src: dkms строит против ВСЕХ ядер с headers, включая недоустановленные. Сборку запускать с явным `-k $(uname -r)`. |
+| `fatal error: stdarg.h` в nv_stdarg.h:36 | Конфтест-тест NV_LINUX_STDARG_H_PRESENT отсутствует в 340.108; fallback <stdarg.h> недоступен при -nostdinc. Лечится блоком 11 в 0048 (fallback → <linux/stdarg.h>). Сборка строго с -k $(uname -r) — обязательна всегда, но к этой ошибке отношения не имеет. |
 
 ## Пересборка
 
+    sudo ./install-0048.sh    # если /usr/src/nvidia-340-340.108 создан пакетом заново
     sudo dkms remove -m nvidia-340 -v 340.108 --all
     sudo dkms add -m nvidia-340 -v 340.108
     sudo dkms build -m nvidia-340 -v 340.108 -k $(uname -r)
@@ -66,17 +67,18 @@ PPA `ppa:kelebek333/nvidia-legacy` (ветки jammy и resolute):
 - Перед сборкой: `sudo rm -f /var/crash/nvidia-340.0.crash`
   (иначе apport блокирует пакет).
 - dkms строит модуль для ВСЕХ ядер с headers в /usr/src, а не только для
-  рабочего. Соседнее ядро с недоустановленными headers даёт ложные ошибки
-  (например, stdarg.h), которые не относятся к рабочей сборке. Всегда
-  указывай явное ядро: `dkms ... -k $(uname -r)`.
+  рабочего. Всегда указывай явное ядро: `dkms ... -k $(uname -r)` — это
+  экономит время и отсекает шум от чужих ядер, но НЕ является лечением
+  ошибок сборки: они диагностируются по make.log рабочего ядра.
 
 ## Постинст и configure: механика повторных падений
 
 `dpkg --configure -a` при недонастроенном nvidia-340 перезапускает postinst,
 который запускает dkms build против ВСЕХ ядер с headers. Пока headers соседних
-ядер в системе, configure будет повторять падение (stdarg.h против кривых
-headers). Порядок: сначала успешная ручная сборка с `-k $(uname -r)`,
-потом configure.
+ядер в системе, configure будет повторять падение. Порядок: сначала успешная
+ручная сборка с `-k $(uname -r)`, потом configure. С установленным 0048
+(см. «Возврат 0048 после purge») сборка рабочего ядра в postinst пройдёт;
+для остальных ядер она может падать — это не блокирует рабочий модуль.
 
 ## Возврат 0048 после purge
 

@@ -120,3 +120,13 @@ test "$(grep -Fc '*(vm_flags_t *)&vma->vm_flags &= ~flags;' uvm/nvidia_uvm_linux
 #      Форсим #if-ветку с нашей прямой записью
 sed -i 's/^#if defined(NV_VM_AREA_STRUCT_HAS_CONST_VM_FLAGS)$/#if 1/' uvm/nvidia_uvm_linux.h
 test "$(grep -Fc '#if 1' uvm/nvidia_uvm_linux.h)" -ge 2
+
+# 11. nv_stdarg.h: fallback #include <stdarg.h> недоступен в kernel build
+# (-nostdinc), а конфтест-тест NV_LINUX_STDARG_H_PRESENT в 340.108 отсутствует.
+# linux/stdarg.h есть в headers 7.0 -> fallback заменяем на ядерный заголовок.
+if grep -q '#include <stdarg.h>' nv_stdarg.h 2>/dev/null; then
+    sed -i 's|#include <stdarg.h>|#include <linux/stdarg.h>|g' nv_stdarg.h
+    echo "OK: nv_stdarg.h: stdarg.h -> linux/stdarg.h"
+else
+    echo "OK: nv_stdarg.h уже на linux/stdarg.h"
+fi

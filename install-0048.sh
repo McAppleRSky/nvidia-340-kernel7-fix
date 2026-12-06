@@ -15,10 +15,10 @@ install -m 0755 "$SRC_DIR/patches/$SCRIPT_NAME" "$DKMS_SRC/patches/$SCRIPT_NAME"
 
 # 2. Идемпотентно добавить PRE_BUILD в dkms.conf
 CONF="$DKMS_SRC/dkms.conf"
-if grep -q "$SCRIPT_NAME" "$CONF"; then
-    echo "PRE_BUILD уже подключён в dkms.conf — пропускаю"
+if grep -q "^PRE_BUILD=" "$CONF"; then
+    sed -i "s|^PRE_BUILD=.*|PRE_BUILD=\"patches/$SCRIPT_NAME\"|" "$CONF"; echo "PRE_BUILD обновлён в $CONF"
 else
-    printf '\nPRE_BUILD="bash patches/%s"\n' "$SCRIPT_NAME" >> "$CONF"
+    printf '\nPRE_BUILD="patches/%s"\n' "$SCRIPT_NAME" >> "$CONF"
     echo "PRE_BUILD добавлен в $CONF"
 fi
 
