@@ -5,7 +5,7 @@
 Module.symvers
 logs/raw/
 *.crash
-!docs/crash-evidence/*.crash
 *.crash.build-fail-*
 /Makefile
 *.zip
+docs/crash-evidence/
