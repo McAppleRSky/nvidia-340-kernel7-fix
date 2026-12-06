@@ -1,0 +1,8 @@
+*.o
+*.ko
+*.zst
+*.cmd
+Module.symvers
+make.log
+logs/raw/
+*.crash

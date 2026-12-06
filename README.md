@@ -1,0 +1,64 @@
+# NVIDIA 340.108 на ядре 7.0 (Ubuntu) — воспроизводимый фикс
+
+Легаси-драйвер NVIDIA 340.108 для GeForce GT 330M (Toshiba Satellite P500)
+собирается под ядро 7.0.0-44-generic (gcc 15.2) с помощью пост-патч-скрипта
+поверх dkms-пакета из PPA.
+
+## Источник пакета
+
+Исходники драйвера проприетарны и здесь не публикуются. Пакет берётся из
+PPA `ppa:kelebek333/nvidia-legacy` (ветки jammy и resolute):
+
+    sudo add-apt-repository ppa:kelebek333/nvidia-legacy
+    sudo apt install nvidia-340
+
+## Механика решения
+
+Пакет nvidia-340 из PPA содержит штатные патчи 0001–0047, которые тянут
+драйвер до современных ядер, но до 7.0 не дотягивают. Наш скрипт
+`patches/0048-post-ppapatches-fixes.sh` выполняется после них при каждой
+сборке dkms и чинит оставшиеся API-разрывы.
+
+## Хронология ошибок сборки (счётчик gcc error по слоям)
+
+26 → 5 → 5 → 2 → 1 → 1 → 0 → 1 → 16 → 0
+
+| Симптом в make.log | Правка |
+|---|---|
+| undefined: drm_pci_init | nv-drm.c: nvidia-drm отключён |
+| undefined: acpi_bus_get_device | nv-linux.h: ACPI-события отключены |
+| undefined: set_memory_array_uc/wb | переименование в set_pages_array_uc/wb |
+| undefined: acquire/release_console_sem | console_lock/console_unlock |
+| undefined: do_gettimeofday | nv-time.h: ktime_get_real_ts64 |
+| incompatible pointer (struct page**) | nv-vm.c: конвертация через virt_to_page |
+| objtool падает на nv-kernel.o | Makefile.build headers + OBJECT_FILES_NON_STANDARD |
+| modpost: missing .cmd | заглушка ./.nv-kernel.o.cmd |
+| GPL-only symbol __vma_start_write | запись vma->vm_flags напрямую (под mmap_lock) |
+| uvm: запись в const vm_flags (16 ошибок) | uvm conftest: `#if 1` в nvidia_uvm_linux.h |
+
+## Пересборка
+
+    sudo dkms remove -m nvidia-340 -v 340.108 --all
+    sudo dkms add -m nvidia-340 -v 340.108
+    sudo dkms build -m nvidia-340 -v 340.108
+    sudo dkms install -m nvidia-340 -v 340.108
+
+Диагностика ошибок: `/var/lib/dkms/nvidia-340/340.108/build/make.log`
+(искать и `error:`, и `ERROR:`).
+
+## Финиш
+
+1. `sudo dpkg --configure -a`
+2. Перезагрузка, сессия **Ubuntu on Xorg** (Wayland не работает — nvidia-drm отключён)
+3. `nvidia-smi` — должна показать GT 330M и драйвер 340.108
+4. Если модуль не грузится (IBT): `ibt=off` в `GRUB_CMDLINE_LINUX_DEFAULT`,
+   затем `sudo update-grub` и перезагрузка
+
+## Грабли
+
+- При **новом ядре** в скрипте 0048 обновить путь к headers
+  (`/usr/src/linux-headers-X.Y.Z-.../scripts/Makefile.build`).
+- Не соглашаться на `apt autoremove`, который предлагает снести
+  `dkms`, `libcuda1-340`, `nvidia-settings`.
+- Перед сборкой: `sudo rm -f /var/crash/nvidia-340.0.crash`
+  (иначе apport блокирует пакет).
