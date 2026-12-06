@@ -3,10 +3,9 @@
 *.zst
 *.cmd
 Module.symvers
-make.log
 logs/raw/
 *.crash
-docs/crash-evidence/nvidia-*.crash.build-fail-*
+!docs/crash-evidence/*.crash
 *.crash.build-fail-*
-Makefile
+/Makefile
 *.zip
