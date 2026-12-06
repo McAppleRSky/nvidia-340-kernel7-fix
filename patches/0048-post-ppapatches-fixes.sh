@@ -130,3 +130,128 @@ if grep -q '#include <stdarg.h>' nv_stdarg.h 2>/dev/null; then
 else
     echo "OK: nv_stdarg.h уже на linux/stdarg.h"
 fi
+
+# 12) kbuild 7.0: две потери флагов внешнего модуля.
+#     (а) EXTRA_CFLAGS не поддерживается kbuild 7.0 (0 вхождений в
+#         scripts/Makefile.lib): теряются -DNV_BUILD_MODULE_INSTANCES,
+#         -DNV_MODULE_INSTANCE, -DNDEBUG.
+#     (б) building_out_of_srctree пуст при M= сборке (подтверждено пробой),
+#         поэтому -I $(src) $(obj) из Makefile.lib:141-143 неактивен —
+#         заголовки модуля (nvtypes.h) не находятся.
+#     Решение:
+#       Core Makefile: EXTRA_CFLAGS -> ccflags-y (все 5 вхождений — строки
+#         181-190, чтений переменной в рецептах нет) + явный -I$(M).
+#       uvm/Makefile: ccflags-y += $(EXTRA_CFLAGS) уже есть (строка 209),
+#         трансляция живая; добавляем только -I$(M). NV_INCLUDES не трогаем:
+#         $(PWD) в dkms-контексте разрешается в build-каталог (строка 853
+#         make.log подтверждает -I/var/lib/dkms/... в EXTRA_CFLAGS uvm).
+
+sed -i 's/\bEXTRA_CFLAGS\b/ccflags-y/g' Makefile
+
+if ! grep -q 'ccflags-y.*-I$(M)' Makefile; then
+    printf '\nccflags-y += -I$(M)\n' >> Makefile
+fi
+if ! grep -q 'ccflags-y.*-I$(M)' uvm/Makefile; then
+    printf '\nccflags-y += -I$(M)\n' >> uvm/Makefile
+fi
+
+if grep -q 'ccflags-y.*-I$(M)' Makefile \
+   && grep -q 'ccflags-y.*-I$(M)' uvm/Makefile \
+   && ! grep -q 'EXTRA_CFLAGS' Makefile; then
+    echo "OK: ccflags-y verified"
+else
+    echo "FAIL: ccflags-y verification failed" >&2
+    exit 1
+fi
+
+# ============================================================
+# Блок 13: conftest-слой ядра 7.0
+#  13.1 fallback pci_dma_mapping_error -> dma_mapping_error (core conftest)
+#  13.2 то же для uvm/conftest.sh (иначе портит общие conftest/*.h)
+#  13.3 ветка NV_DMA_MAPPING_ERROR_PRESENT в nv-linux.h
+#  13.4 NV_RM_PAGE_SIZE не определён -> guard 4KB-изоляции ложноположителен
+# ============================================================
+
+# --- 13.1 core conftest.sh ---
+if grep -q 'echo "#error pci_dma_mapping_error() conftest failed!"' conftest.sh && ! grep -q "NV_DMA_MAPPING_ERROR_PRESENT" conftest.sh; then
+    N=$(grep -c 'echo "#error pci_dma_mapping_error() conftest failed!"' conftest.sh || true)
+    if [ "$N" = "1" ]; then
+        sed -i '/echo "#error pci_dma_mapping_error() conftest failed!"/i\
+            echo "$CONFTEST_PREAMBLE\
+            #include <linux/pci.h>\
+            #include <linux/dma-mapping.h>\
+            int conftest_pci_dma_mapping_error(void) {\
+                return dma_mapping_error(NULL, 0);\
+            }" > conftest$$.c\
+\
+            $CC $CFLAGS -c conftest$$.c > /dev/null 2>&1\
+            rm -f conftest$$.c\
+\
+            if [ -f conftest$$.o ]; then\
+                echo "#define NV_DMA_MAPPING_ERROR_PRESENT" | append_conftest "functions"\
+                rm -f conftest$$.o\
+                return\
+            fi' conftest.sh
+        echo "OK: 13.1 fallback dma_mapping_error добавлен в conftest.sh"
+    else
+        echo "WARNING: 13.1 якорь встречается $N раз — ручная проверка"
+    fi
+else
+    echo "OK: 13.1 уже применён или якорь отсутствует"
+fi
+
+# --- 13.2 uvm conftest.sh ---
+if [ -f uvm/conftest.sh ]; then
+    if grep -q 'echo "#error pci_dma_mapping_error() conftest failed!"' uvm/conftest.sh && ! grep -q "NV_DMA_MAPPING_ERROR_PRESENT" uvm/conftest.sh; then
+        N=$(grep -c 'echo "#error pci_dma_mapping_error() conftest failed!"' uvm/conftest.sh || true)
+        if [ "$N" = "1" ]; then
+            sed -i '/echo "#error pci_dma_mapping_error() conftest failed!"/i\
+                echo "$CONFTEST_PREAMBLE\
+                #include <linux/pci.h>\
+                #include <linux/dma-mapping.h>\
+                int conftest_pci_dma_mapping_error(void) {\
+                    return dma_mapping_error(NULL, 0);\
+                }" > conftest$$.c\
+\
+                $CC $CFLAGS -c conftest$$.c > /dev/null 2>&1\
+                rm -f conftest$$.c\
+\
+                if [ -f conftest$$.o ]; then\
+                    echo "#define NV_DMA_MAPPING_ERROR_PRESENT" | append_conftest "functions"\
+                    rm -f conftest$$.o\
+                    return\
+                fi' uvm/conftest.sh
+            echo "OK: 13.2 fallback dma_mapping_error добавлен в uvm/conftest.sh"
+        else
+            echo "WARNING: 13.2 якорь встречается $N раз — ручная проверка"
+        fi
+    else
+        echo "OK: 13.2 уже применён или якорь отсутствует"
+    fi
+fi
+
+# --- 13.3 nv-linux.h: ветка макроса ---
+if ! grep -q "NV_DMA_MAPPING_ERROR_PRESENT" nv-linux.h; then
+    N=$(grep -c '^#elif defined(NV_VM_INSERT_PAGE_PRESENT)$' nv-linux.h || true)
+    if [ "$N" = "1" ]; then
+        sed -i 's|^#elif defined(NV_VM_INSERT_PAGE_PRESENT)$|#elif defined(NV_DMA_MAPPING_ERROR_PRESENT)\n#define NV_PCI_DMA_MAPPING_ERROR(dev, addr) \\\n    dma_mapping_error(dev, addr)\n#elif defined(NV_VM_INSERT_PAGE_PRESENT)|' nv-linux.h
+        echo "OK: 13.3 ветка dma_mapping_error добавлена в nv-linux.h"
+    else
+        echo "WARNING: 13.3 якорь встречается $N раз — ручная проверка"
+    fi
+else
+    echo "OK: 13.3 уже применён"
+fi
+
+# --- 13.4 nv-linux.h: NV_RM_PAGE_SIZE = 4096 с guard'ом ---
+if ! grep -q "define NV_RM_PAGE_SIZE" nv-linux.h nvtypes.h 2>/dev/null; then
+    N=$(grep -c '^#if (PAGE_SIZE > NV_RM_PAGE_SIZE)$' nv-linux.h || true)
+    if [ "$N" = "1" ]; then
+        sed -i 's|^#if (PAGE_SIZE > NV_RM_PAGE_SIZE)$|#ifndef NV_RM_PAGE_SIZE\n#define NV_RM_PAGE_SIZE 4096\n#define NV_RM_PAGE_SHIFT 12\n#define NV_RM_PAGE_MASK (~(NV_RM_PAGE_SIZE - 1))\n#endif\n\n#if (PAGE_SIZE > NV_RM_PAGE_SIZE)|' nv-linux.h
+        echo "OK: 13.4 NV_RM_PAGE_SIZE=4096 задан в nv-linux.h"
+    else
+        echo "WARNING: 13.4 якорь встречается $N раз — ручная проверка"
+    fi
+else
+    echo "OK: 13.4 NV_RM_PAGE_SIZE уже определён"
+fi

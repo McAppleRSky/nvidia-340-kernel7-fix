@@ -70,8 +70,13 @@ purge драйвера — не катастрофа, а штатный «вых
 бойтесь оставлять систему в полуустановленном состоянии.
 
 ## P.S.Аварийный откат пользователю — кратко, только если не пускает вообще:
-
-   sudo dkms remove -m nvidia-340 -v 340.108 --all
-   sudo apt purge 'nvidia-*' 'libnvidia-*'
-   sudo update-initramfs -u
-   sudo reboot
+```bash
+sudo dkms remove -m nvidia-340 -v 340.108 --all
+sudo apt purge 'nvidia-*' 'libnvidia-*'
+sudo rm -rf /usr/src/nvidia-340*
+sudo rm -rf /lib/modprobe.d/nvidia* 2>/dev/null
+sudo rm -f /etc/X11/xorg.conf.d/*nvidia*
+# sudo update-initramfs -u
+sudo update-initramfs -u -k all
+sudo reboot
+```

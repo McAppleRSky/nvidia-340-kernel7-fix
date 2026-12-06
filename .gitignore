@@ -6,3 +6,7 @@ Module.symvers
 make.log
 logs/raw/
 *.crash
+docs/crash-evidence/nvidia-*.crash.build-fail-*
+*.crash.build-fail-*
+Makefile
+*.zip
