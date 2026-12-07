@@ -19,3 +19,7 @@
 откат: rm docs/system-inventory.md (файл описательный)
 
 2026-12-07 22:00 +0300 | шаг 2 (итог) | Алиса, внесено zoo | замер OpenGL под nouveau | команды: sudo apt install -y mesa-utils (откат: apt remove mesa-utils); glxinfo -B | direct rendering: Yes; Accelerated: yes; renderer NVA5 (GT216); Mesa 26.2.4; Max core profile 3.3; видеопамять 1017 МБ | аппаратный OpenGL 3.3 под nouveau подтверждён, уровень API равен заявленному у 340.108 | решение человека: принять статус-кво или менять окружение ради 340 | откат замера: sudo apt remove mesa-utils
+
+2026-12-07 22:39 +0300 | финал | Алиса, внесено zoo | итоговый отчёт по проекту | создан docs/final-report-nvidia340-ubuntu-26.04.md (7 разделов: резюме, хронология, выводы, платформы для 340, состояние системы, план возобновления, ссылки); закоммичен и отправлен в удалённый репозиторий: d94d0dc origin/main | проект закрыт: статус-кво nouveau + Wayland, аппаратный GL 3.3 подтверждён | откат не требуется
+
+2026-12-07 22:58 +0300 | финал (обновление) | Алиса, внесено zoo | пересмотр отчёта по ревью: исправления §1 (X11 с GNOME 49), §3 (Wayland/nvidia взаимоисключаемы, Xorg DDX), §6 (Xfce — единственный путь), §7 (удалены ссылки на отсутствующий de-options-analysis.md), добавлен §8 (остаточные риски: crash-файл headers, libcuda1-340, PPA, правило purge) | пересоздан docs/final-report-nvidia340-ubuntu-26.04.md; git add/commit/push | проверка | откат: git revert HEAD
